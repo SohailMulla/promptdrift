@@ -212,6 +212,12 @@ def calculate_impact_radius(
     total_base_lat = 0.0
     total_curr_cost = sum(r.estimated_cost_usd or 0.0 for r in report.tests)
     total_base_cost = 0.0
+    # A run that does not report usage (Ollama and friends leave these None)
+    # has no token delta to report; counting it as zero usage would show a
+    # -100% change that never happened.
+    have_curr_tokens = all(
+        r.input_tokens is not None and r.output_tokens is not None for r in report.tests
+    )
     total_curr_in = sum(r.input_tokens or 0 for r in report.tests)
     total_base_in = 0.0
     total_curr_out = sum(r.output_tokens or 0 for r in report.tests)
@@ -238,12 +244,12 @@ def calculate_impact_radius(
     )
     input_tokens_pct = (
         round(((total_curr_in - total_base_in) / total_base_in) * 100, 1)
-        if total_base_in > 0
+        if have_curr_tokens and total_base_in > 0
         else 0.0
     )
     output_tokens_pct = (
         round(((total_curr_out - total_base_out) / total_base_out) * 100, 1)
-        if total_base_out > 0
+        if have_curr_tokens and total_base_out > 0
         else 0.0
     )
 
