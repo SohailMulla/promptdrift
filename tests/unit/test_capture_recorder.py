@@ -8,7 +8,11 @@ import pytest
 
 from promptdrift.capture.config import CaptureConfig
 from promptdrift.capture.recorder import CaptureRecorder
-from promptdrift.capture.redaction import RedactionWarning, apply_redaction
+from promptdrift.capture.redaction import (
+    RedactionWarning,
+    apply_redaction,
+    redact_variables,
+)
 from promptdrift.capture.sampling import should_sample
 from promptdrift.storage.sqlite import (
     count_interactions,
@@ -270,6 +274,102 @@ class TestCaptureRecorderRedaction:
         )
         assert result is not None
         assert "admin@corp.com" not in result.system_prompt
+
+
+class TestVariableRedaction:
+    """Template variables are captured text too, and they are the field most likely to hold user data."""
+
+    def test_variables_are_redacted_like_the_prompt_text(self, tmp_path):
+        db = tmp_path / "test.db"
+        recorder = CaptureRecorder(
+            CaptureConfig(enabled=True, db_path=db, redact_patterns=["email"])
+        )
+        result = recorder.record(
+            prompt="p.txt",
+            input_text="Contact me at jane.doe@example.com",
+            output="ok",
+            model="m",
+            provider="mock",
+            variables={"email": "jane.doe@example.com", "plan": "pro"},
+        )
+        assert result is not None
+        assert result.variables["email"] == "[REDACTED]"
+        assert result.variables["plan"] == "pro"
+
+    def test_nested_values_and_lists_are_walked(self, tmp_path):
+        db = tmp_path / "test.db"
+        recorder = CaptureRecorder(
+            CaptureConfig(enabled=True, db_path=db, redact_patterns=["email"])
+        )
+        result = recorder.record(
+            prompt="p.txt",
+            input_text="hi",
+            output="ok",
+            model="m",
+            provider="mock",
+            variables={
+                "contact": {"email": "first@example.com"},
+                "history": ["second@example.com", 7, True, None],
+            },
+        )
+        assert result is not None
+        assert result.variables["contact"]["email"] == "[REDACTED]"
+        assert result.variables["history"] == ["[REDACTED]", 7, True, None]
+
+    def test_keys_are_not_rewritten(self, tmp_path):
+        db = tmp_path / "test.db"
+        recorder = CaptureRecorder(
+            CaptureConfig(enabled=True, db_path=db, redact_patterns=["email"])
+        )
+        result = recorder.record(
+            prompt="p.txt",
+            input_text="hi",
+            output="ok",
+            model="m",
+            provider="mock",
+            variables={"user@example.com": "value"},
+        )
+        assert result is not None
+        assert list(result.variables) == ["user@example.com"]
+
+    def test_without_patterns_the_values_are_unchanged(self, tmp_path):
+        db = tmp_path / "test.db"
+        recorder = CaptureRecorder(CaptureConfig(enabled=True, db_path=db))
+        result = recorder.record(
+            prompt="p.txt",
+            input_text="hi",
+            output="ok",
+            model="m",
+            provider="mock",
+            variables={"email": "jane.doe@example.com"},
+        )
+        assert result is not None
+        assert result.variables == {"email": "jane.doe@example.com"}
+
+    def test_missing_variables_stay_an_empty_mapping(self, tmp_path):
+        db = tmp_path / "test.db"
+        recorder = CaptureRecorder(CaptureConfig(enabled=True, db_path=db))
+        result = recorder.record(
+            prompt="p.txt",
+            input_text="hi",
+            output="ok",
+            model="m",
+            provider="mock",
+        )
+        assert result is not None
+        assert result.variables == {}
+
+    def test_helper_returns_a_new_mapping(self):
+        original = {"email": "jane.doe@example.com", "count": 3}
+        redacted = redact_variables(original, ["email"])
+        assert redacted is not original
+        assert original["email"] == "jane.doe@example.com"
+        assert redacted["email"] == "[REDACTED]"
+        assert redacted["count"] == 3
+
+    def test_helper_handles_missing_input(self):
+        assert redact_variables(None) == {}
+        assert redact_variables({}) == {}
 
 
 class TestSampling:
