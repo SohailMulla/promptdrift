@@ -127,7 +127,7 @@ class CaptureRecorder:
             return None
 
         # Gate 3: apply redaction
-        from promptdrift.capture.redaction import apply_redaction
+        from promptdrift.capture.redaction import apply_redaction, redact_variables
 
         redacted_input = apply_redaction(input_text, cfg.redact_patterns, cfg.redact_callback)
         redacted_output = apply_redaction(output, cfg.redact_patterns, cfg.redact_callback)
@@ -136,6 +136,7 @@ class CaptureRecorder:
             if system_prompt
             else None
         )
+        redacted_variables = redact_variables(variables, cfg.redact_patterns, cfg.redact_callback)
 
         # Build interaction
         merged_tags = list(cfg.default_tags) + (tags or [])
@@ -149,7 +150,7 @@ class CaptureRecorder:
             prompt=prompt,
             system_prompt=redacted_system,
             input=redacted_input,
-            variables=variables or {},
+            variables=redacted_variables,
             output=redacted_output,
             latency_ms=latency_ms,
             input_tokens=input_tokens,

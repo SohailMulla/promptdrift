@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import warnings
 from collections.abc import Callable
+from typing import Any
 
 # Built-in redaction patterns
 EMAIL_PATTERN = r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
@@ -69,3 +70,33 @@ def apply_redaction(
             )
 
     return result
+
+
+def redact_variables(
+    variables: dict[str, Any] | None,
+    patterns: list[str] | None = None,
+    callback: Callable[[str], str] | None = None,
+) -> dict[str, Any]:
+    """Redact the string values of a captured template-variable mapping.
+
+    Variables are the one captured field that holds structured user data, so the
+    same policy that applies to the prompt text has to reach them before they are
+    persisted. Keys are template identifiers and are never rewritten. Values that
+    are not strings are returned unchanged so the stored shape still matches the
+    caller's contract, and dictionaries and lists are walked recursively.
+
+    Returns a new mapping: the caller's dictionary is never handed on.
+    """
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, str):
+            return apply_redaction(value, patterns, callback)
+        if isinstance(value, dict):
+            return {key: walk(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        return value
+
+    if not variables:
+        return {}
+    return {key: walk(value) for key, value in variables.items()}
